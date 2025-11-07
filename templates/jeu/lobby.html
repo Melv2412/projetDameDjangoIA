@@ -114,10 +114,16 @@
                             Contre: {% if partie.joueur_noir %}{{ partie.joueur_noir.username }}{% else %}En attente...{% endif %}
                         </p>
                     </div>
-                    <a href="{% url 'jeu:partie_detail' partie.id %}" 
-                       class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
-                        Reprendre
-                    </a>
+                    <div class="flex gap-2">
+                        <a href="{% url 'jeu:partie_detail' partie.id %}" 
+                           class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+                            Reprendre
+                        </a>
+                        <button onclick="abandonnerPartie({{ partie.id }})" 
+                                class="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700">
+                            Abandonner
+                        </button>
+                    </div>
                 </div>
                 {% endfor %}
             </div>
@@ -226,5 +232,32 @@ document.addEventListener('DOMContentLoaded', function() {
         e.target.value = e.target.value.toUpperCase();
     });
 });
+
+// Fonction pour abandonner une partie
+function abandonnerPartie(partieId) {
+    if (!confirm('Êtes-vous sûr de vouloir abandonner cette partie ?')) {
+        return;
+    }
+    
+    fetch(`/jeu/api/partie/${partieId}/abandonner/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': '{{ csrf_token }}',
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.status === 'success') {
+            location.reload();
+        } else {
+            alert(data.message || 'Erreur lors de l\'abandon de la partie');
+        }
+    })
+    .catch(error => {
+        console.error('Erreur:', error);
+        alert('Une erreur est survenue');
+    });
+}
 </script>
 {% endblock %}

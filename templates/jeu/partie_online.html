@@ -476,10 +476,38 @@ function addMoveToHistory(fromRow, fromCol, toRow, toCol, color) {
 
 // Abandonner
 document.getElementById('resign-btn').addEventListener('click', function() {
-    if (confirm('Êtes-vous sûr de vouloir abandonner ?')) {
-        const winner = gameConfig.couleurJoueur === 'blanc' ? 'black' : 'white';
-        endGame(winner);
+    if (!confirm('Êtes-vous sûr de vouloir abandonner cette partie ?')) {
+        return;
     }
+    
+    // Envoyer la demande d'abandon au serveur
+    fetch(`/jeu/api/partie/${gameConfig.partieId}/abandonner/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': gameConfig.csrfToken,
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.status === 'success') {
+            // Marquer la partie comme terminée localement
+            config.gameActive = false;
+            const winner = gameConfig.couleurJoueur === 'blanc' ? 'black' : 'white';
+            endGame(winner);
+            
+            // Rediriger vers le lobby après 2 secondes
+            setTimeout(() => {
+                window.location.href = '/jeu/lobby/';
+            }, 2000);
+        } else {
+            alert(data.message || 'Erreur lors de l\'abandon de la partie');
+        }
+    })
+    .catch(error => {
+        console.error('Erreur:', error);
+        alert('Une erreur est survenue lors de l\'abandon');
+    });
 });
 
 // Initialiser et afficher le jeu

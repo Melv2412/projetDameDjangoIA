@@ -92,4 +92,39 @@
 {% load static %}
 <script src="{% static 'js/game.js' %}"></script>
 
+<script>
+// Ajouter le gestionnaire pour le bouton Abandonner
+document.addEventListener('DOMContentLoaded', function() {
+    const resignBtn = document.getElementById('resign-btn');
+    if (resignBtn) {
+        resignBtn.addEventListener('click', function() {
+            if (!confirm('Êtes-vous sûr de vouloir abandonner cette partie ?')) {
+                return;
+            }
+            
+            fetch(`/jeu/api/partie/${GAME_CONFIG.partieId}/abandonner/`, {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': GAME_CONFIG.csrfToken,
+                    'Content-Type': 'application/json'
+                }
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    alert('Partie abandonnée');
+                    window.location.href = '/jeu/lobby/';
+                } else {
+                    alert(data.message || 'Erreur lors de l\'abandon');
+                }
+            })
+            .catch(error => {
+                console.error('Erreur:', error);
+                alert('Une erreur est survenue');
+            });
+        });
+    }
+});
+</script>
+
 {% endblock %}

@@ -60,7 +60,7 @@
                                     <div class="text-sm font-medium text-gray-900">
                                         {{ partie.joueur_blanc.username }} (Blanc) 
                                         <span class="text-gray-400">vs</span> 
-                                        {{ partie.joueur_noir.username if partie.joueur_noir else 'En attente...' }} (Noir)
+                                        {% if partie.joueur_noir %}{{ partie.joueur_noir.username }}{% else %}En attente...{% endif %} (Noir)
                                     </div>
                                 </div>
                             </td>

@@ -21,6 +21,7 @@ urlpatterns = [
     # API pour le jeu
     path('api/partie/<int:partie_id>/deplacer/', views.deplacer_pion, name='deplacer_pion'),
     path('api/partie/<int:partie_id>/etat/', views.get_etat_partie, name='get_etat_partie'),
+    path('api/partie/<int:partie_id>/abandonner/', views.abandonner_partie, name='abandonner_partie'),
     path('api/partie/<int:partie_id>/coups-valides/<str:position>/', 
          views.get_coups_valides, name='get_coups_valides'),
 ]

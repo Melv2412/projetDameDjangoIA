@@ -163,7 +163,7 @@ def nouvelle_partie(request):
             return JsonResponse({
                 'status': 'error',
                 'message': 'Vous avez déjà une partie en cours',
-                'redirect': f'/partie/{partie_existante.id}/'
+                'redirect': f'/jeu/partie/{partie_existante.id}/'
             })
         
         # Créer une nouvelle partie avec les options
@@ -188,7 +188,7 @@ def nouvelle_partie(request):
         
         return JsonResponse({
             'status': 'success',
-            'redirect': f'/partie/{partie.id}/',
+            'redirect': f'/jeu/partie/{partie.id}/',
             'game_mode': game_mode
         })
     
@@ -230,6 +230,29 @@ def partie_detail(request, partie_id):
     }
     
     return render(request, 'jeu/partie_online.html', context)
+
+@login_required
+@require_http_methods(["POST"])
+def abandonner_partie(request, partie_id):
+    """Abandonner une partie en cours"""
+    partie = get_object_or_404(Partie, id=partie_id)
+    
+    # Vérifier que l'utilisateur fait partie de la partie
+    if partie.joueur_blanc != request.user and partie.joueur_noir != request.user:
+        return JsonResponse({'status': 'error', 'message': 'Accès non autorisé'}, status=403)
+    
+    # Marquer la partie comme terminée
+    partie.etat = Partie.TERMINEE
+    
+    # Déterminer le gagnant (l'adversaire)
+    if partie.joueur_blanc == request.user:
+        partie.gagnant = partie.joueur_noir
+    else:
+        partie.gagnant = partie.joueur_blanc
+    
+    partie.save()
+    
+    return JsonResponse({'status': 'success', 'message': 'Partie abandonnée'})
 
 @login_required
 @require_http_methods(["POST"])
