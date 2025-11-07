@@ -1,0 +1,95 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-8">
+    <h1 class="text-3xl font-bold text-center mb-8">Partie en cours</h1>
+    
+    <div class="flex flex-col md:flex-row gap-8">
+        <!-- Plateau de jeu -->
+        <div class="flex-1">
+            <div class="bg-gray-200 p-4 rounded-lg shadow-lg">
+                <div id="game-board" class="relative mx-auto" style="width: 512px; height: 512px;">
+                    <!-- Le plateau sera généré en JavaScript -->
+                </div>
+            </div>
+        </div>
+        
+        <!-- Informations de la partie -->
+        <div class="w-full md:w-80">
+            <div class="bg-white p-6 rounded-lg shadow-lg">
+                <h2 class="text-xl font-bold mb-4">Informations</h2>
+                
+                <div class="space-y-4">
+                    <div>
+                        <h3 class="font-semibold">Joueur Blanc</h3>
+                        <p>{{ partie.joueur_blanc.username }}</p>
+                    </div>
+                    
+                    <div>
+                        <h3 class="font-semibold">Joueur Noir</h3>
+                        <p>{% if partie.joueur_noir %}{{ partie.joueur_noir.username }}{% else %}En attente...{% endif %}</p>
+                    </div>
+                    
+                    <div>
+                        <h3 class="font-semibold">Tour actuel</h3>
+                        <p>{% if partie.tour_actuel == 'blanc' %}Blanc{% else %}Noir{% endif %}</p>
+                    </div>
+                    
+                    <div>
+                        <h3 class="font-semibold">Statut</h3>
+                        <p>{{ partie.get_etat_display }}</p>
+                    </div>
+                </div>
+                
+                <div class="mt-6">
+                    <button id="resign-btn" class="w-full bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded">
+                        Abandonner
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Historique des coups -->
+            <div class="mt-6 bg-white p-6 rounded-lg shadow-lg">
+                <h2 class="text-xl font-bold mb-4">Historique des coups</h2>
+                <div id="move-history" class="h-64 overflow-y-auto space-y-2">
+                    {% for coup in partie.coups.all %}
+                        <div class="p-2 bg-gray-50 rounded">
+                            <span class="font-semibold">Tour {{ forloop.counter }}:</span>
+                            <span>{{ coup.joueur.username }} a déplacé de {{ coup.coup_origine }} à {{ coup.coup_cible }}</span>
+                        </div>
+                    {% empty %}
+                        <p class="text-gray-500">Aucun coup joué pour le moment</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charger les variables JavaScript -->
+<script>
+    const GAME_CONFIG = {
+        partieId: {{ partie.id }},
+        couleurJoueur: '{{ couleur_joueur }}',
+        plateau: JSON.parse('{{ plateau|escapejs }}'),
+        csrfToken: '{{ csrf_token }}',
+        wsUrl: 'ws://' + window.location.host + '/ws/game/{{ partie.id }}/',
+        tourActuel: '{{ partie.tour_actuel }}',
+        user: {
+            id: {{ request.user.id }},
+            username: '{{ request.user.username }}',
+            isAuthenticated: {% if request.user.is_authenticated %}true{% else %}false{% endif %}
+        },
+        partie: {
+            etat: '{{ partie.etat }}',
+            joueurBlancId: {{ partie.joueur_blanc.id }},
+            joueurNoirId: {% if partie.joueur_noir %}{{ partie.joueur_noir.id }}{% else %}null{% endif %}
+        }
+    };
+</script>
+
+<!-- Charger le script du jeu -->
+{% load static %}
+<script src="{% static 'js/game.js' %}"></script>
+
+{% endblock %}

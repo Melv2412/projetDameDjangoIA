@@ -1,0 +1,230 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-8">
+    <h1 class="text-3xl font-bold text-center mb-8">Mode Multijoueur En Ligne</h1>
+    
+    <div class="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-8">
+        <!-- Héberger une partie -->
+        <div class="bg-white rounded-lg shadow-lg p-8">
+            <div class="text-center mb-6">
+                <div class="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-10 h-10 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                    </svg>
+                </div>
+                <h2 class="text-2xl font-semibold mb-2">Héberger une partie</h2>
+                <p class="text-gray-600">Créez une partie et partagez le code avec un ami</p>
+            </div>
+            
+            <form id="host-game-form" class="space-y-4">
+                {% csrf_token %}
+                
+                <!-- Thème du plateau -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Thème du plateau</label>
+                    <select name="board_theme" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="classic">Classique</option>
+                        <option value="wood">Bois</option>
+                        <option value="marble">Marbre</option>
+                    </select>
+                </div>
+                
+                <!-- Style des pièces -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Style des pièces</label>
+                    <select name="piece_set" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="standard">Standard</option>
+                        <option value="modern">Moderne</option>
+                        <option value="classic">Classique</option>
+                    </select>
+                </div>
+                
+                <button type="submit" class="w-full px-6 py-3 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                    Créer une partie
+                </button>
+            </form>
+            
+            <!-- Code de partie généré -->
+            <div id="game-code-display" class="hidden mt-6 p-4 bg-green-50 border border-green-200 rounded-lg">
+                <p class="text-sm text-gray-700 mb-2">Code de la partie :</p>
+                <div class="flex items-center justify-between">
+                    <p id="game-code" class="text-3xl font-bold text-green-700 tracking-widest"></p>
+                    <button id="copy-code-btn" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 text-sm">
+                        Copier
+                    </button>
+                </div>
+                <p class="text-xs text-gray-600 mt-2">Partagez ce code avec votre adversaire</p>
+                <button id="start-waiting-btn" class="w-full mt-4 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+                    En attente d'un adversaire...
+                </button>
+            </div>
+        </div>
+        
+        <!-- Rejoindre une partie -->
+        <div class="bg-white rounded-lg shadow-lg p-8">
+            <div class="text-center mb-6">
+                <div class="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-10 h-10 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path>
+                    </svg>
+                </div>
+                <h2 class="text-2xl font-semibold mb-2">Rejoindre une partie</h2>
+                <p class="text-gray-600">Entrez le code de la partie pour rejoindre</p>
+            </div>
+            
+            <form id="join-game-form" class="space-y-4">
+                {% csrf_token %}
+                
+                <div>
+                    <label for="game-code-input" class="block text-sm font-medium text-gray-700 mb-2">
+                        Code de la partie
+                    </label>
+                    <input type="text" id="game-code-input" name="game_code" required
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-center text-2xl font-bold tracking-widest uppercase"
+                           placeholder="ABCD12"
+                           maxlength="6"
+                           pattern="[A-Za-z0-9]{6}">
+                    <p class="text-xs text-gray-500 mt-1">Entrez le code à 6 caractères</p>
+                </div>
+                
+                <button type="submit" class="w-full px-6 py-3 bg-green-600 text-white font-medium rounded-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500">
+                    Rejoindre la partie
+                </button>
+            </form>
+            
+            <!-- Message d'erreur -->
+            <div id="join-error" class="hidden mt-4 p-4 bg-red-50 border border-red-200 rounded-lg">
+                <p class="text-sm text-red-700"></p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Mes parties en cours -->
+    <div class="max-w-4xl mx-auto mt-12">
+        <h2 class="text-2xl font-semibold mb-4">Mes parties en cours</h2>
+        <div class="bg-white rounded-lg shadow-lg p-6">
+            {% if mes_parties %}
+            <div class="space-y-4">
+                {% for partie in mes_parties %}
+                <div class="flex items-center justify-between p-4 border border-gray-200 rounded-lg hover:bg-gray-50">
+                    <div>
+                        <p class="font-semibold">Code: {{ partie.code_partie }}</p>
+                        <p class="text-sm text-gray-600">
+                            Contre: {% if partie.joueur_noir %}{{ partie.joueur_noir.username }}{% else %}En attente...{% endif %}
+                        </p>
+                    </div>
+                    <a href="{% url 'jeu:partie_detail' partie.id %}" 
+                       class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+                        Reprendre
+                    </a>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-gray-500 text-center py-8">Aucune partie en cours</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Héberger une partie
+    const hostForm = document.getElementById('host-game-form');
+    const gameCodeDisplay = document.getElementById('game-code-display');
+    const gameCodeElement = document.getElementById('game-code');
+    const copyCodeBtn = document.getElementById('copy-code-btn');
+    const startWaitingBtn = document.getElementById('start-waiting-btn');
+    
+    hostForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        
+        const formData = new FormData(this);
+        
+        fetch('{% url "jeu:heberger_partie" %}', {
+            method: 'POST',
+            body: formData,
+            headers: {
+                'X-CSRFToken': '{{ csrf_token }}',
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.status === 'success') {
+                gameCodeElement.textContent = data.code;
+                gameCodeDisplay.classList.remove('hidden');
+                hostForm.classList.add('hidden');
+                
+                // Stocker l'ID de la partie
+                startWaitingBtn.dataset.partieId = data.partie_id;
+            } else {
+                alert(data.message);
+            }
+        })
+        .catch(error => {
+            console.error('Erreur:', error);
+            alert('Une erreur est survenue');
+        });
+    });
+    
+    // Copier le code
+    copyCodeBtn.addEventListener('click', function() {
+        const code = gameCodeElement.textContent;
+        navigator.clipboard.writeText(code).then(() => {
+            copyCodeBtn.textContent = 'Copié !';
+            setTimeout(() => {
+                copyCodeBtn.textContent = 'Copier';
+            }, 2000);
+        });
+    });
+    
+    // Attendre un adversaire
+    startWaitingBtn.addEventListener('click', function() {
+        const partieId = this.dataset.partieId;
+        window.location.href = `/jeu/partie/${partieId}/`;
+    });
+    
+    // Rejoindre une partie
+    const joinForm = document.getElementById('join-game-form');
+    const joinError = document.getElementById('join-error');
+    
+    joinForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        
+        const formData = new FormData(this);
+        const gameCode = formData.get('game_code').toUpperCase();
+        
+        fetch('{% url "jeu:rejoindre_partie_code" %}', {
+            method: 'POST',
+            body: JSON.stringify({ code: gameCode }),
+            headers: {
+                'X-CSRFToken': '{{ csrf_token }}',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.status === 'success') {
+                window.location.href = data.redirect;
+            } else {
+                joinError.classList.remove('hidden');
+                joinError.querySelector('p').textContent = data.message;
+            }
+        })
+        .catch(error => {
+            console.error('Erreur:', error);
+            joinError.classList.remove('hidden');
+            joinError.querySelector('p').textContent = 'Une erreur est survenue';
+        });
+    });
+    
+    // Auto-uppercase pour le code
+    document.getElementById('game-code-input').addEventListener('input', function(e) {
+        e.target.value = e.target.value.toUpperCase();
+    });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,513 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-8">
+    <h1 class="text-3xl font-bold text-center mb-8">Partie En Ligne</h1>
+    
+    {% if partie.code_partie %}
+    <div class="text-center mb-4">
+        <p class="text-lg">Code de la partie: <span class="font-bold text-2xl text-blue-600">{{ partie.code_partie }}</span></p>
+    </div>
+    {% endif %}
+    
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <!-- Plateau de jeu -->
+        <div class="lg:col-span-2">
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <div id="game-board" class="inline-block border-4 border-gray-800"></div>
+            </div>
+        </div>
+        
+        <!-- Panneau d'informations -->
+        <div class="space-y-6">
+            <!-- Informations de la partie -->
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-xl font-semibold mb-4">Informations</h2>
+                
+                <div class="space-y-3">
+                    <div>
+                        <p class="text-sm text-gray-600">Joueur Blanc</p>
+                        <p class="font-semibold">{{ partie.joueur_blanc.username }}{% if couleur_joueur == 'blanc' %} (Vous){% endif %}</p>
+                        <p class="text-sm">Pièces: <span id="white-pieces-count">12</span> | Dames: <span id="white-kings-count">0</span></p>
+                    </div>
+                    
+                    <div>
+                        <p class="text-sm text-gray-600">Joueur Noir</p>
+                        <p class="font-semibold">
+                            {% if partie.joueur_noir %}
+                                {{ partie.joueur_noir.username }}{% if couleur_joueur == 'noir' %} (Vous){% endif %}
+                            {% else %}
+                                <span class="text-yellow-600">En attente...</span>
+                            {% endif %}
+                        </p>
+                        <p class="text-sm">Pièces: <span id="black-pieces-count">12</span> | Dames: <span id="black-kings-count">0</span></p>
+                    </div>
+                    
+                    <div>
+                        <p class="text-sm text-gray-600">Tour actuel</p>
+                        <p class="font-semibold" id="current-turn">{% if partie.tour_actuel == 'blanc' %}Blanc{% else %}Noir{% endif %}</p>
+                    </div>
+                    
+                    <div>
+                        <p class="text-sm text-gray-600">Statut</p>
+                        <p class="font-semibold text-green-600" id="game-status">{{ partie.get_etat_display }}</p>
+                    </div>
+                </div>
+                
+                <div class="mt-6 space-y-2">
+                    <button id="resign-btn" class="w-full px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700">
+                        Abandonner
+                    </button>
+                    <a href="{% url 'jeu:lobby' %}" class="block w-full px-4 py-2 bg-gray-200 text-gray-800 text-center rounded-md hover:bg-gray-300">
+                        Retour au lobby
+                    </a>
+                </div>
+            </div>
+            
+            <!-- Historique des coups -->
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-xl font-semibold mb-4">Historique des coups</h2>
+                <div id="move-history" class="space-y-2 max-h-64 overflow-y-auto">
+                    {% for coup in partie.coups.all %}
+                        <div class="p-2 bg-gray-50 rounded text-sm">
+                            <span class="font-semibold">{{ forloop.counter}}.</span>
+                            {{ coup.joueur.username }}: {{ coup.coup_origine }} → {{ coup.coup_cible }}
+                        </div>
+                    {% empty %}
+                        <p class="text-gray-500 text-sm">Aucun coup joué pour le moment</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Configuration du jeu -->
+<script>
+const gameConfig = {
+    partieId: {{ partie.id }},
+    couleurJoueur: '{{ couleur_joueur }}',
+    theme: '{{ partie.options.board_theme|default:"classic" }}',
+    pieceSet: '{{ partie.options.piece_set|default:"standard" }}',
+    isOnline: true,
+    boardSize: 8,
+    cellSize: 60,
+    csrfToken: '{{ csrf_token }}'
+};
+
+// Plateau initial
+const initialBoard = {{ plateau|safe }};
+</script>
+
+<!-- Script du jeu -->
+<script>
+// Configuration du jeu
+const config = {
+    boardSize: 8,
+    cellSize: 60,
+    currentPlayer: '{{ partie.tour_actuel }}' === 'blanc' ? 'white' : 'black',
+    selectedPiece: null,
+    validMoves: [],
+    board: [],
+    gameActive: {{ partie.etat }} === 'en_cours',
+    moveHistory: [],
+    aiDifficulty: null
+};
+
+// Thèmes de plateau
+const boardThemes = {
+    classic: { light: '#f0d9b5', dark: '#b58863' },
+    wood: { light: '#deb887', dark: '#8b4513' },
+    marble: { light: '#e8e8e8', dark: '#696969' }
+};
+
+// Styles de pièces
+const pieceStyles = {
+    standard: {
+        white: { bg: '#f0f0f0', border: '#ccc', color: '#333' },
+        black: { bg: '#333', border: '#000', color: '#fff' }
+    },
+    modern: {
+        white: { bg: '#ffffff', border: '#3b82f6', color: '#3b82f6' },
+        black: { bg: '#1e293b', border: '#0f172a', color: '#ffffff' }
+    },
+    classic: {
+        white: { bg: '#fef3c7', border: '#d97706', color: '#92400e' },
+        black: { bg: '#7c2d12', border: '#431407', color: '#fef3c7' }
+    }
+};
+
+// Initialiser le plateau
+function initializeBoard() {
+    config.board = [];
+    
+    // Si on a un plateau initial depuis le serveur
+    if (initialBoard && Object.keys(initialBoard).length > 0) {
+        // Convertir le plateau du serveur au format local
+        for (let row = 0; row < config.boardSize; row++) {
+            config.board[row] = [];
+            for (let col = 0; col < config.boardSize; col++) {
+                const key = `${row},${col}`;
+                if (initialBoard[key]) {
+                    config.board[row][col] = initialBoard[key];
+                } else {
+                    config.board[row][col] = null;
+                }
+            }
+        }
+    } else {
+        // Créer un nouveau plateau
+        for (let row = 0; row < config.boardSize; row++) {
+            config.board[row] = [];
+            for (let col = 0; col < config.boardSize; col++) {
+                config.board[row][col] = null;
+                
+                // Placer les pièces noires (rangées 0-2)
+                if (row < 3 && (row + col) % 2 === 1) {
+                    config.board[row][col] = { color: 'black', isKing: false };
+                }
+                
+                // Placer les pièces blanches (rangées 5-7)
+                if (row > 4 && (row + col) % 2 === 1) {
+                    config.board[row][col] = { color: 'white', isKing: false };
+                }
+            }
+        }
+    }
+}
+
+// Rendu du plateau
+function renderBoard() {
+    const boardElement = document.getElementById('game-board');
+    boardElement.innerHTML = '';
+    boardElement.style.width = (config.cellSize * config.boardSize) + 'px';
+    boardElement.style.height = (config.cellSize * config.boardSize) + 'px';
+    boardElement.style.display = 'grid';
+    boardElement.style.gridTemplateColumns = `repeat(${config.boardSize}, ${config.cellSize}px)`;
+    boardElement.style.gridTemplateRows = `repeat(${config.boardSize}, ${config.cellSize}px)`;
+    
+    const theme = boardThemes[gameConfig.theme] || boardThemes.classic;
+    const pieceStyle = pieceStyles[gameConfig.pieceSet] || pieceStyles.standard;
+    
+    for (let row = 0; row < config.boardSize; row++) {
+        for (let col = 0; col < config.boardSize; col++) {
+            const cell = document.createElement('div');
+            cell.style.width = config.cellSize + 'px';
+            cell.style.height = config.cellSize + 'px';
+            cell.style.display = 'flex';
+            cell.style.alignItems = 'center';
+            cell.style.justifyContent = 'center';
+            cell.style.cursor = 'pointer';
+            cell.dataset.row = row;
+            cell.dataset.col = col;
+            
+            // Couleur de la case selon le thème
+            if ((row + col) % 2 === 0) {
+                cell.style.backgroundColor = theme.light;
+            } else {
+                cell.style.backgroundColor = theme.dark;
+            }
+            
+            // Ajouter la pièce si elle existe
+            const piece = config.board[row][col];
+            if (piece) {
+                const pieceElement = document.createElement('div');
+                pieceElement.style.width = (config.cellSize * 0.7) + 'px';
+                pieceElement.style.height = (config.cellSize * 0.7) + 'px';
+                pieceElement.style.borderRadius = '50%';
+                pieceElement.style.display = 'flex';
+                pieceElement.style.alignItems = 'center';
+                pieceElement.style.justifyContent = 'center';
+                pieceElement.style.fontSize = (config.cellSize * 0.4) + 'px';
+                pieceElement.style.fontWeight = 'bold';
+                pieceElement.style.transition = 'all 0.2s';
+                
+                const style = pieceStyle[piece.color];
+                pieceElement.style.backgroundColor = style.bg;
+                pieceElement.style.border = '2px solid ' + style.border;
+                pieceElement.style.color = style.color;
+                
+                if (piece.isKing) {
+                    pieceElement.textContent = '♔';
+                }
+                
+                // Effet de survol
+                pieceElement.addEventListener('mouseenter', function() {
+                    this.style.transform = 'scale(1.1)';
+                });
+                pieceElement.addEventListener('mouseleave', function() {
+                    this.style.transform = 'scale(1)';
+                });
+                
+                cell.appendChild(pieceElement);
+            }
+            
+            // Mettre en évidence la pièce sélectionnée
+            if (config.selectedPiece && config.selectedPiece.row === row && config.selectedPiece.col === col) {
+                cell.style.boxShadow = 'inset 0 0 0 3px #3b82f6';
+            }
+            
+            // Mettre en évidence les mouvements valides
+            const isValidMove = config.validMoves.some(move => move.row === row && move.col === col);
+            if (isValidMove) {
+                const indicator = document.createElement('div');
+                indicator.style.width = '20px';
+                indicator.style.height = '20px';
+                indicator.style.borderRadius = '50%';
+                indicator.style.backgroundColor = '#10b981';
+                indicator.style.opacity = '0.7';
+                cell.appendChild(indicator);
+            }
+            
+            cell.addEventListener('click', () => handleCellClick(row, col));
+            boardElement.appendChild(cell);
+        }
+    }
+    
+    updatePieceCounts();
+}
+
+// Gérer le clic sur une case
+function handleCellClick(row, col) {
+    if (!config.gameActive) return;
+    
+    // Vérifier si c'est le tour du joueur
+    const playerColor = gameConfig.couleurJoueur === 'blanc' ? 'white' : 'black';
+    if (config.currentPlayer !== playerColor) {
+        alert("Ce n'est pas votre tour !");
+        return;
+    }
+    
+    const piece = config.board[row][col];
+    
+    // Si une pièce est sélectionnée et on clique sur un mouvement valide
+    if (config.selectedPiece) {
+        const isValidMove = config.validMoves.some(move => move.row === row && move.col === col);
+        
+        if (isValidMove) {
+            makeMove(config.selectedPiece.row, config.selectedPiece.col, row, col);
+            config.selectedPiece = null;
+            config.validMoves = [];
+            renderBoard();
+            updateGameStatus();
+        } else if (piece && piece.color === playerColor) {
+            // Sélectionner une autre pièce
+            config.selectedPiece = { row, col };
+            config.validMoves = getValidMoves(row, col);
+            renderBoard();
+        } else {
+            // Désélectionner
+            config.selectedPiece = null;
+            config.validMoves = [];
+            renderBoard();
+        }
+    } else if (piece && piece.color === playerColor) {
+        // Sélectionner une pièce
+        config.selectedPiece = { row, col };
+        config.validMoves = getValidMoves(row, col);
+        renderBoard();
+    }
+}
+
+// Obtenir les mouvements valides
+function getValidMoves(row, col) {
+    const piece = config.board[row][col];
+    if (!piece) return [];
+    
+    const moves = [];
+    const directions = piece.isKing ? 
+        [[-1, -1], [-1, 1], [1, -1], [1, 1]] : 
+        piece.color === 'white' ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]];
+    
+    for (const [dr, dc] of directions) {
+        const newRow = row + dr;
+        const newCol = col + dc;
+        
+        if (newRow >= 0 && newRow < config.boardSize && newCol >= 0 && newCol < config.boardSize) {
+            if (!config.board[newRow][newCol]) {
+                moves.push({ row: newRow, col: newCol, isCapture: false });
+            } else if (config.board[newRow][newCol].color !== piece.color) {
+                const jumpRow = newRow + dr;
+                const jumpCol = newCol + dc;
+                
+                if (jumpRow >= 0 && jumpRow < config.boardSize && jumpCol >= 0 && jumpCol < config.boardSize && !config.board[jumpRow][jumpCol]) {
+                    moves.push({ row: jumpRow, col: jumpCol, isCapture: true, capturedRow: newRow, capturedCol: newCol });
+                }
+            }
+        }
+    }
+    
+    return moves;
+}
+
+// Faire un mouvement
+function makeMove(fromRow, fromCol, toRow, toCol) {
+    const piece = config.board[fromRow][fromCol];
+    const move = config.validMoves.find(m => m.row === toRow && m.col === toCol);
+    
+    // Déplacer la pièce
+    config.board[toRow][toCol] = piece;
+    config.board[fromRow][fromCol] = null;
+    
+    // Capturer si nécessaire
+    if (move && move.isCapture) {
+        config.board[move.capturedRow][move.capturedCol] = null;
+    }
+    
+    // Promouvoir en dame
+    if ((piece.color === 'white' && toRow === 0) || (piece.color === 'black' && toRow === config.boardSize - 1)) {
+        piece.isKing = true;
+    }
+    
+    // Envoyer le mouvement au serveur
+    sendMoveToServer(fromRow, fromCol, toRow, toCol);
+    
+    // Changer de joueur
+    config.currentPlayer = config.currentPlayer === 'white' ? 'black' : 'white';
+    
+    // Ajouter à l'historique
+    addMoveToHistory(fromRow, fromCol, toRow, toCol, piece.color);
+    
+    // Vérifier la fin de partie
+    checkGameOver();
+}
+
+// Envoyer le mouvement au serveur
+function sendMoveToServer(fromRow, fromCol, toRow, toCol) {
+    fetch(`/jeu/api/partie/${gameConfig.partieId}/deplacer/`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': gameConfig.csrfToken
+        },
+        body: JSON.stringify({
+            from: `${fromRow},${fromCol}`,
+            to: `${toRow},${toCol}`
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.status !== 'success') {
+            console.error('Erreur lors de l\'envoi du mouvement:', data.message);
+        }
+    })
+    .catch(error => {
+        console.error('Erreur:', error);
+    });
+}
+
+// Vérifier la fin de partie
+function checkGameOver() {
+    let whitePieces = 0;
+    let blackPieces = 0;
+    
+    for (let row = 0; row < config.boardSize; row++) {
+        for (let col = 0; col < config.boardSize; col++) {
+            const piece = config.board[row][col];
+            if (piece) {
+                if (piece.color === 'white') whitePieces++;
+                else blackPieces++;
+            }
+        }
+    }
+    
+    if (whitePieces === 0) {
+        endGame('black');
+    } else if (blackPieces === 0) {
+        endGame('white');
+    }
+}
+
+// Terminer la partie
+function endGame(winner) {
+    config.gameActive = false;
+    const winnerText = winner === 'white' ? 'Blanc' : 'Noir';
+    document.getElementById('game-status').textContent = `${winnerText} a gagné !`;
+    document.getElementById('game-status').className = 'font-semibold text-yellow-600';
+}
+
+// Mettre à jour le statut du jeu
+function updateGameStatus() {
+    const currentTurnText = config.currentPlayer === 'white' ? 'Blanc' : 'Noir';
+    document.getElementById('current-turn').textContent = currentTurnText;
+}
+
+// Mettre à jour le compteur de pièces
+function updatePieceCounts() {
+    let whitePieces = 0, whiteKings = 0;
+    let blackPieces = 0, blackKings = 0;
+    
+    for (let row = 0; row < config.boardSize; row++) {
+        for (let col = 0; col < config.boardSize; col++) {
+            const piece = config.board[row][col];
+            if (piece) {
+                if (piece.color === 'white') {
+                    whitePieces++;
+                    if (piece.isKing) whiteKings++;
+                } else {
+                    blackPieces++;
+                    if (piece.isKing) blackKings++;
+                }
+            }
+        }
+    }
+    
+    document.getElementById('white-pieces-count').textContent = whitePieces;
+    document.getElementById('white-kings-count').textContent = whiteKings;
+    document.getElementById('black-pieces-count').textContent = blackPieces;
+    document.getElementById('black-kings-count').textContent = blackKings;
+}
+
+// Ajouter un coup à l'historique
+function addMoveToHistory(fromRow, fromCol, toRow, toCol, color) {
+    const moveNumber = config.moveHistory.length + 1;
+    const colorText = color === 'white' ? 'Blanc' : 'Noir';
+    const moveText = `${moveNumber}. ${colorText}: (${fromRow},${fromCol}) → (${toRow},${toCol})`;
+    
+    config.moveHistory.push(moveText);
+    
+    const historyElement = document.getElementById('move-history');
+    const moveElement = document.createElement('div');
+    moveElement.className = 'p-2 bg-gray-50 rounded text-sm';
+    moveElement.textContent = moveText;
+    historyElement.appendChild(moveElement);
+    historyElement.scrollTop = historyElement.scrollHeight;
+}
+
+// Abandonner
+document.getElementById('resign-btn').addEventListener('click', function() {
+    if (confirm('Êtes-vous sûr de vouloir abandonner ?')) {
+        const winner = gameConfig.couleurJoueur === 'blanc' ? 'black' : 'white';
+        endGame(winner);
+    }
+});
+
+// Initialiser et afficher le jeu
+initializeBoard();
+renderBoard();
+updateGameStatus();
+
+// Rafraîchir l'état du jeu toutes les 2 secondes
+setInterval(function() {
+    if (config.gameActive) {
+        fetch(`/jeu/api/partie/${gameConfig.partieId}/etat/`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.plateau) {
+                    // Mettre à jour le plateau
+                    for (let row = 0; row < config.boardSize; row++) {
+                        for (let col = 0; col < config.boardSize; col++) {
+                            const key = `${row},${col}`;
+                            config.board[row][col] = data.plateau[key] || null;
+                        }
+                    }
+                    config.currentPlayer = data.tour_actuel === 'blanc' ? 'white' : 'black';
+                    renderBoard();
+                    updateGameStatus();
+                }
+            })
+            .catch(error => console.error('Erreur:', error));
+    }
+}, 2000);
+</script>
+{% endblock %}

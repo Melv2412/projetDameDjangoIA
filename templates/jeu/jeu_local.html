@@ -1,0 +1,494 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-8">
+    <h1 class="text-3xl font-bold text-center mb-8">Partie en cours</h1>
+    
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <!-- Plateau de jeu -->
+        <div class="lg:col-span-2">
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <div id="game-board" class="inline-block border-4 border-gray-800"></div>
+            </div>
+        </div>
+        
+        <!-- Panneau d'informations -->
+        <div class="space-y-6">
+            <!-- Informations de la partie -->
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-xl font-semibold mb-4">Informations</h2>
+                
+                <div class="space-y-3">
+                    <div>
+                        <p class="text-sm text-gray-600">Joueur Blanc</p>
+                        <p class="font-semibold" id="white-player-name">Vous</p>
+                        <p class="text-sm">Pièces: <span id="white-pieces-count">12</span> | Dames: <span id="white-kings-count">0</span></p>
+                    </div>
+                    
+                    <div>
+                        <p class="text-sm text-gray-600">Joueur Noir</p>
+                        <p class="font-semibold" id="black-player-name">
+                            {% if game_mode == 'pvp' %}
+                                Joueur 2
+                            {% elif game_mode == 'pve_easy' %}
+                                IA (Facile)
+                            {% elif game_mode == 'pve_medium' %}
+                                IA (Moyen)
+                            {% elif game_mode == 'pve_hard' %}
+                                IA (Difficile)
+                            {% else %}
+                                Joueur 2
+                            {% endif %}
+                        </p>
+                        <p class="text-sm">Pièces: <span id="black-pieces-count">12</span> | Dames: <span id="black-kings-count">0</span></p>
+                    </div>
+                    
+                    <div>
+                        <p class="text-sm text-gray-600">Tour actuel</p>
+                        <p class="font-semibold" id="current-turn">Blanc</p>
+                    </div>
+                    
+                    <div>
+                        <p class="text-sm text-gray-600">Statut</p>
+                        <p class="font-semibold text-green-600" id="game-status">En cours</p>
+                    </div>
+                </div>
+                
+                <div class="mt-6 space-y-2">
+                    <button id="new-game-btn" class="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+                        Nouvelle partie
+                    </button>
+                    <button id="resign-btn" class="w-full px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700">
+                        Abandonner
+                    </button>
+                    <a href="{% url 'jeu:index' %}" class="block w-full px-4 py-2 bg-gray-200 text-gray-800 text-center rounded-md hover:bg-gray-300">
+                        Retour au menu
+                    </a>
+                </div>
+            </div>
+            
+            <!-- Historique des coups -->
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-xl font-semibold mb-4">Historique des coups</h2>
+                <div id="move-history" class="space-y-2 max-h-64 overflow-y-auto">
+                    <p class="text-gray-500 text-sm">Aucun coup joué pour le moment</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Configuration du jeu -->
+<script>
+const gameConfig = {
+    mode: '{{ game_mode }}',
+    theme: '{{ board_theme }}',
+    pieceSet: '{{ piece_set }}',
+    isLocal: true,
+    boardSize: 8,
+    cellSize: 60
+};
+</script>
+
+<!-- Script du jeu -->
+<script>
+// Configuration du jeu
+const config = {
+    boardSize: 8,
+    cellSize: 60,
+    currentPlayer: 'white',
+    selectedPiece: null,
+    validMoves: [],
+    gameActive: true,
+    gameState: 'playing',
+    moveCount: 0,
+    players: {
+        white: { name: 'Vous', pieces: 12, kings: 0 },
+        black: { name: 'IA (' + (gameConfig.mode === 'pve_easy' ? 'Facile' : gameConfig.mode === 'pve_medium' ? 'Moyen' : 'Difficile') + ')', pieces: 12, kings: 0 }
+    },
+    board: [],
+    aiDifficulty: gameConfig.mode.split('_')[1] || 'medium'
+};
+
+// Initialisation du plateau
+function initializeBoard() {
+    config.board = [];
+    
+    for (let row = 0; row < config.boardSize; row++) {
+        config.board[row] = [];
+        for (let col = 0; col < config.boardSize; col++) {
+            if ((row + col) % 2 === 1) {
+                if (row < 3) {
+                    config.board[row][col] = { color: 'black', isKing: false };
+                } else if (row > 4) {
+                    config.board[row][col] = { color: 'white', isKing: false };
+                } else {
+                    config.board[row][col] = null;
+                }
+            } else {
+                config.board[row][col] = null;
+            }
+        }
+    }
+}
+
+// Thèmes de plateau
+const boardThemes = {
+    classic: { light: '#f0d9b5', dark: '#b58863' },
+    wood: { light: '#deb887', dark: '#8b4513' },
+    marble: { light: '#e8e8e8', dark: '#696969' }
+};
+
+// Styles de pièces
+const pieceStyles = {
+    standard: {
+        white: { bg: '#f0f0f0', border: '#ccc', color: '#333' },
+        black: { bg: '#333', border: '#000', color: '#fff' }
+    },
+    modern: {
+        white: { bg: '#ffffff', border: '#3b82f6', color: '#3b82f6' },
+        black: { bg: '#1e293b', border: '#0f172a', color: '#ffffff' }
+    },
+    classic: {
+        white: { bg: '#fef3c7', border: '#d97706', color: '#92400e' },
+        black: { bg: '#7c2d12', border: '#431407', color: '#fef3c7' }
+    }
+};
+
+// Rendu du plateau
+function renderBoard() {
+    const boardElement = document.getElementById('game-board');
+    boardElement.innerHTML = '';
+    boardElement.style.width = (config.cellSize * config.boardSize) + 'px';
+    boardElement.style.height = (config.cellSize * config.boardSize) + 'px';
+    boardElement.style.display = 'grid';
+    boardElement.style.gridTemplateColumns = `repeat(${config.boardSize}, ${config.cellSize}px)`;
+    boardElement.style.gridTemplateRows = `repeat(${config.boardSize}, ${config.cellSize}px)`;
+    
+    const theme = boardThemes[gameConfig.theme] || boardThemes.classic;
+    const pieceStyle = pieceStyles[gameConfig.pieceSet] || pieceStyles.standard;
+    
+    for (let row = 0; row < config.boardSize; row++) {
+        for (let col = 0; col < config.boardSize; col++) {
+            const cell = document.createElement('div');
+            cell.className = 'relative flex items-center justify-center cursor-pointer';
+            cell.dataset.row = row;
+            cell.dataset.col = col;
+            
+            // Couleur de la case selon le thème
+            if ((row + col) % 2 === 0) {
+                cell.style.backgroundColor = theme.light;
+            } else {
+                cell.style.backgroundColor = theme.dark;
+            }
+            
+            // Ajouter la pièce si elle existe
+            const piece = config.board[row][col];
+            if (piece) {
+                const pieceElement = document.createElement('div');
+                pieceElement.className = 'w-12 h-12 rounded-full flex items-center justify-center font-bold text-white shadow-lg';
+                const style = pieceStyle[piece.color];
+                pieceElement.style.backgroundColor = style.bg;
+                pieceElement.style.border = '2px solid ' + style.border;
+                pieceElement.style.color = style.color;
+                
+                if (piece.isKing) {
+                    pieceElement.innerHTML = '♔';
+                    pieceElement.style.fontSize = '24px';
+                }
+                
+                // Sélection
+                if (config.selectedPiece && config.selectedPiece.row === row && config.selectedPiece.col === col) {
+                    pieceElement.style.boxShadow = '0 0 0 3px #3b82f6';
+                }
+                
+                cell.appendChild(pieceElement);
+            }
+            
+            // Mouvements valides
+            const isValidMove = config.validMoves.some(move => move.row === row && move.col === col);
+            if (isValidMove) {
+                const indicator = document.createElement('div');
+                indicator.className = 'w-4 h-4 rounded-full bg-green-500 opacity-70';
+                cell.appendChild(indicator);
+            }
+            
+            // Événement de clic
+            cell.addEventListener('click', () => handleCellClick(row, col));
+            
+            boardElement.appendChild(cell);
+        }
+    }
+}
+
+// Gérer le clic sur une case
+function handleCellClick(row, col) {
+    if (!config.gameActive) return;
+    
+    // En mode PvE, bloquer les clics pendant le tour de l'IA
+    const isPvE = gameConfig.mode.startsWith('pve_');
+    if (isPvE && config.currentPlayer === 'black') return;
+    
+    const piece = config.board[row][col];
+    
+    // Si une pièce est sélectionnée et on clique sur un mouvement valide
+    if (config.selectedPiece) {
+        const isValidMove = config.validMoves.some(move => move.row === row && move.col === col);
+        
+        if (isValidMove) {
+            makeMove(config.selectedPiece.row, config.selectedPiece.col, row, col);
+            config.selectedPiece = null;
+            config.validMoves = [];
+            renderBoard();
+            updateGameStatus();
+            
+            // Tour de l'IA (seulement en mode PvE)
+            if (isPvE && config.gameActive && config.currentPlayer === 'black') {
+                setTimeout(makeAIMove, 500);
+            }
+        } else if (piece && piece.color === config.currentPlayer) {
+            // Sélectionner une autre pièce
+            config.selectedPiece = { row, col };
+            config.validMoves = getValidMoves(row, col);
+            renderBoard();
+        } else {
+            // Désélectionner
+            config.selectedPiece = null;
+            config.validMoves = [];
+            renderBoard();
+        }
+    } else if (piece && piece.color === config.currentPlayer) {
+        // Sélectionner une pièce
+        config.selectedPiece = { row, col };
+        config.validMoves = getValidMoves(row, col);
+        renderBoard();
+    }
+}
+
+// Obtenir les mouvements valides
+function getValidMoves(row, col) {
+    const moves = [];
+    const piece = config.board[row][col];
+    if (!piece) return moves;
+    
+    const directions = piece.isKing ? 
+        [[-1, -1], [-1, 1], [1, -1], [1, 1]] : 
+        piece.color === 'white' ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]];
+    
+    for (const [dr, dc] of directions) {
+        const newRow = row + dr;
+        const newCol = col + dc;
+        
+        if (newRow >= 0 && newRow < config.boardSize && newCol >= 0 && newCol < config.boardSize) {
+            if (!config.board[newRow][newCol]) {
+                moves.push({ row: newRow, col: newCol, isCapture: false });
+            } else if (config.board[newRow][newCol].color !== piece.color) {
+                const jumpRow = newRow + dr;
+                const jumpCol = newCol + dc;
+                
+                if (jumpRow >= 0 && jumpRow < config.boardSize && jumpCol >= 0 && jumpCol < config.boardSize && !config.board[jumpRow][jumpCol]) {
+                    moves.push({ row: jumpRow, col: jumpCol, isCapture: true, capturedRow: newRow, capturedCol: newCol });
+                }
+            }
+        }
+    }
+    
+    return moves;
+}
+
+// Effectuer un mouvement
+function makeMove(fromRow, fromCol, toRow, toCol) {
+    const piece = config.board[fromRow][fromCol];
+    const move = config.validMoves.find(m => m.row === toRow && m.col === toCol);
+    
+    config.board[toRow][toCol] = piece;
+    config.board[fromRow][fromCol] = null;
+    
+    // Capture
+    if (move && move.isCapture) {
+        config.board[move.capturedRow][move.capturedCol] = null;
+        config.players[piece.color === 'white' ? 'black' : 'white'].pieces--;
+    }
+    
+    // Promotion en dame
+    if ((piece.color === 'white' && toRow === 0) || (piece.color === 'black' && toRow === config.boardSize - 1)) {
+        piece.isKing = true;
+        config.players[piece.color].kings++;
+    }
+    
+    // Ajouter à l'historique
+    addMoveToHistory(fromRow, fromCol, toRow, toCol, piece.color);
+    
+    // Changer de joueur
+    config.currentPlayer = config.currentPlayer === 'white' ? 'black' : 'white';
+    config.moveCount++;
+    
+    // Vérifier la fin de partie
+    checkGameOver();
+}
+
+// Évaluer un mouvement (pour l'IA)
+function evaluateMove(move) {
+    let score = 0;
+    
+    // Bonus pour les captures
+    if (move.isCapture) {
+        score += 10;
+    }
+    
+    // Bonus pour avancer vers la promotion
+    if (move.toRow === 0) {
+        score += 5;
+    }
+    
+    // Bonus pour les mouvements centraux
+    const centerDistance = Math.abs(move.toCol - 3.5);
+    score += (4 - centerDistance);
+    
+    return score;
+}
+
+// IA
+function makeAIMove() {
+    const allMoves = [];
+    
+    for (let row = 0; row < config.boardSize; row++) {
+        for (let col = 0; col < config.boardSize; col++) {
+            const piece = config.board[row][col];
+            if (piece && piece.color === 'black') {
+                const moves = getValidMoves(row, col);
+                moves.forEach(move => {
+                    const moveData = { fromRow: row, fromCol: col, toRow: move.row, toCol: move.col, ...move };
+                    moveData.score = evaluateMove(moveData);
+                    allMoves.push(moveData);
+                });
+            }
+        }
+    }
+    
+    if (allMoves.length === 0) {
+        endGame('white', 'L\'IA ne peut plus jouer. Vous avez gagné !');
+        return;
+    }
+    
+    let move;
+    const difficulty = config.aiDifficulty;
+    
+    if (difficulty === 'easy') {
+        // Facile : 70% de mouvements aléatoires, 30% de bons mouvements
+        if (Math.random() < 0.7) {
+            move = allMoves[Math.floor(Math.random() * allMoves.length)];
+        } else {
+            const captureMoves = allMoves.filter(m => m.isCapture);
+            const movesToConsider = captureMoves.length > 0 ? captureMoves : allMoves;
+            move = movesToConsider[Math.floor(Math.random() * movesToConsider.length)];
+        }
+    } else if (difficulty === 'medium') {
+        // Moyen : Prioriser les captures, sinon mouvements avec scores
+        const captureMoves = allMoves.filter(m => m.isCapture);
+        if (captureMoves.length > 0) {
+            move = captureMoves[Math.floor(Math.random() * captureMoves.length)];
+        } else {
+            // 50% meilleur mouvement, 50% aléatoire
+            if (Math.random() < 0.5) {
+                allMoves.sort((a, b) => b.score - a.score);
+                move = allMoves[0];
+            } else {
+                move = allMoves[Math.floor(Math.random() * allMoves.length)];
+            }
+        }
+    } else {
+        // Difficile : Toujours choisir le meilleur mouvement
+        const captureMoves = allMoves.filter(m => m.isCapture);
+        if (captureMoves.length > 0) {
+            captureMoves.sort((a, b) => b.score - a.score);
+            move = captureMoves[0];
+        } else {
+            allMoves.sort((a, b) => b.score - a.score);
+            move = allMoves[0];
+        }
+    }
+    
+    config.selectedPiece = { row: move.fromRow, col: move.fromCol };
+    config.validMoves = getValidMoves(move.fromRow, move.fromCol);
+    
+    setTimeout(() => {
+        makeMove(move.fromRow, move.fromCol, move.toRow, move.toCol);
+        config.selectedPiece = null;
+        config.validMoves = [];
+        renderBoard();
+        updateGameStatus();
+    }, 300);
+}
+
+// Vérifier la fin de partie
+function checkGameOver() {
+    if (config.players.white.pieces === 0) {
+        endGame('black', 'L\'IA a gagné !');
+    } else if (config.players.black.pieces === 0) {
+        endGame('white', 'Vous avez gagné !');
+    }
+}
+
+// Terminer la partie
+function endGame(winner, message) {
+    config.gameActive = false;
+    config.gameState = 'gameover';
+    document.getElementById('game-status').textContent = message;
+    document.getElementById('game-status').className = 'font-semibold text-red-600';
+    alert(message);
+}
+
+// Mettre à jour l'état du jeu
+function updateGameStatus() {
+    document.getElementById('current-turn').textContent = config.currentPlayer === 'white' ? 'Blanc (Vous)' : 'Noir (IA)';
+    document.getElementById('white-pieces-count').textContent = config.players.white.pieces;
+    document.getElementById('black-pieces-count').textContent = config.players.black.pieces;
+    document.getElementById('white-kings-count').textContent = config.players.white.kings;
+    document.getElementById('black-kings-count').textContent = config.players.black.kings;
+}
+
+// Ajouter un mouvement à l'historique
+function addMoveToHistory(fromRow, fromCol, toRow, toCol, color) {
+    const historyElement = document.getElementById('move-history');
+    
+    if (config.moveCount === 0) {
+        historyElement.innerHTML = '';
+    }
+    
+    const moveElement = document.createElement('div');
+    moveElement.className = 'text-sm p-2 bg-gray-50 rounded';
+    moveElement.textContent = `${config.moveCount + 1}. ${color === 'white' ? 'Blanc' : 'Noir'}: ${String.fromCharCode(97 + fromCol)}${8 - fromRow} → ${String.fromCharCode(97 + toCol)}${8 - toRow}`;
+    
+    historyElement.appendChild(moveElement);
+    historyElement.scrollTop = historyElement.scrollHeight;
+}
+
+// Nouvelle partie
+document.getElementById('new-game-btn').addEventListener('click', () => {
+    if (confirm('Voulez-vous vraiment commencer une nouvelle partie ?')) {
+        location.reload();
+    }
+});
+
+// Abandonner
+document.getElementById('resign-btn').addEventListener('click', () => {
+    if (confirm('Voulez-vous vraiment abandonner cette partie ?')) {
+        endGame('black', 'Vous avez abandonné. L\'IA a gagné !');
+    }
+});
+
+// Initialisation
+document.addEventListener('DOMContentLoaded', () => {
+    initializeBoard();
+    renderBoard();
+    updateGameStatus();
+});
+</script>
+
+<style>
+#game-board {
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+}
+</style>
+{% endblock %}
